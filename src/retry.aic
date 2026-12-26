@@ -1,0 +1,117 @@
+//! Repeats an operation that can fail for a short time, with waiting times that grow.
+module retry;
+
+import std.rand;
+import std.time;
+
+/// The longest waiting time, about 24 days.
+const MAX_WAIT_MS: Int = 2147483647;
+
+/// How often `retry` tries, and how long it waits. A negative time counts as 0.
+pub struct RetryConfig {
+    /// The most calls of the operation, at least 1.
+    pub max_attempts: Int,
+    /// The time before the second call.
+    pub initial_backoff_ms: Int,
+    /// Each waiting time is the one before, times this number, which is at least 1.
+    pub backoff_multiplier: Int,
+    /// No waiting time is longer.
+    pub max_backoff_ms: Int,
+    /// Whether each waiting time gets a random part. Then many programs that failed at the same
+    /// time do not come back at the same time.
+    pub jitter_enabled: Bool,
+    /// The most milliseconds of the random part.
+    pub jitter_ms: Int,
+}
+
+/// What came out of all calls.
+pub struct RetryResult[T] {
+    /// The first value, or the error of the last call.
+    pub result: Result[T, String],
+    /// How often `retry` called the operation.
+    pub attempts: Int,
+    /// The time of all calls and of the waiting between them.
+    pub elapsed_ms: Int,
+}
+
+/// Four calls, with about 25, 50 and 100 milliseconds between them.
+pub fn default_retry_config() -> RetryConfig {
+    RetryConfig {
+        max_attempts: 4,
+        initial_backoff_ms: 25,
+        backoff_multiplier: 2,
+        max_backoff_ms: 1000,
+        jitter_enabled: true,
+        jitter_ms: 10,
+    }
+}
+
+/// Calls `operation` until it returns `Ok`, but at most `max_attempts` times.
+pub fn retry[T, effect E](
+    config: RetryConfig,
+    operation: Fn() -> Result[T, String] effects { E },
+) -> RetryResult[T] effects { rand, time, E } capabilities { rand, time } {
+    let start = monotonic_ms();
+    let longest = between(0, config.max_backoff_ms, MAX_WAIT_MS);
+    let mut wait = between(0, config.initial_backoff_ms, longest);
+    let mut attempts = 1;
+    let mut result = operation();
+    while result.is_err() && attempts < config.max_attempts {
+        sleep_ms(between(0, wait + jitter(config), longest));
+        wait = next_wait(wait, config.backoff_multiplier, longest);
+        attempts += 1;
+        result = operation();
+    };
+    RetryResult {result: result, attempts: attempts, elapsed_ms: monotonic_ms() - start}
+}
+
+fn jitter(config: RetryConfig) -> Int effects { rand } capabilities { rand } {
+    if config.jitter_enabled {
+        random_range(0, between(0, config.jitter_ms, MAX_WAIT_MS) + 1)
+    } else {
+        0
+    }
+}
+
+/// The product, without a number that is too large on the way.
+fn next_wait(wait: Int, multiplier: Int, longest: Int) -> Int {
+    if multiplier <= 1 {
+        wait
+    } else if wait > longest / multiplier {
+        longest
+    } else {
+        wait * multiplier
+    }
+}
+
+fn between(least: Int, value: Int, most: Int) -> Int {
+    if value < least {
+        least
+    } else if value > most {
+        most
+    } else {
+        value
+    }
+}
+
+/// Calls `operation`, and returns `Err("deadline exceeded")` when it took `timeout_ms` or
+/// longer.
+///
+/// This does not stop the operation: the caller waits until it is done, and what it did stays.
+/// When `timeout_ms` is 0 or less, there is no call. To stop the wait itself, give the operation
+/// a limit, as `recv_timeout` and the functions of `std.net` have it.
+pub fn with_timeout[T, effect E](
+    timeout_ms: Int,
+    operation: Fn() -> T effects { E },
+) -> Result[T, String] effects { time, E } capabilities { time } {
+    if timeout_ms <= 0 {
+        return Err("deadline exceeded");
+    };
+    let start = monotonic_ms();
+    let value = operation();
+    if monotonic_ms() - start >= timeout_ms {
+        Err("deadline exceeded")
+    } else {
+        Ok(value)
+    }
+}

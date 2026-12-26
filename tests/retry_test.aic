@@ -1,0 +1,176 @@
+module retry_test;
+
+import retry;
+import std.concurrent;
+import std.io;
+import std.testing;
+import std.time;
+import std.vec;
+
+const INT_MAX: Int = 9223372036854775807;
+
+fn counter() -> AtomicInt effects { concurrency, panic } capabilities { concurrency } {
+    match try_atomic_int(0) {
+        Ok(counter) => counter,
+        Err(_) => panic("no counter"),
+    }
+}
+
+/// Without jitter.
+fn config(max_attempts: Int, initial_backoff_ms: Int, max_backoff_ms: Int) -> RetryConfig {
+    RetryConfig {
+        max_attempts: max_attempts,
+        initial_backoff_ms: initial_backoff_ms,
+        backoff_multiplier: 2,
+        max_backoff_ms: max_backoff_ms,
+        jitter_enabled: false,
+        jitter_ms: 0,
+    }
+}
+
+/// An operation that fails so many times. It returns the number of the call.
+fn fails_first(config: RetryConfig, failures: Int) -> RetryResult[Int]
+    effects { concurrency, panic, rand, time }
+    capabilities { concurrency, rand, time }
+{
+    let calls = counter();
+    let done = retry(config, || -> Result[Int, String] {
+        let call = atomic_add(calls, 1) + 1;
+        if call <= failures {
+            Err(f"error {call}")
+        } else {
+            Ok(call)
+        }
+    });
+    assert_eq(atomic_load(calls), done.attempts);
+    done
+}
+
+fn shown(done: RetryResult[Int]) -> String {
+    match done.result {
+        Ok(value) => f"{done.attempts}: value {value}",
+        Err(error) => f"{done.attempts}: {error}",
+    }
+}
+
+#[test]
+fn a_success_needs_no_wait() -> ()
+    effects { concurrency, panic, rand, time }
+    capabilities { concurrency, rand, time }
+{
+    let done = fails_first(config(5, 60000, 60000), 0);
+    assert_eq(shown(done), "1: value 1");
+    assert(done.elapsed_ms < 30000);
+}
+
+#[test]
+fn the_waits_grow() -> ()
+    effects { concurrency, panic, rand, time }
+    capabilities { concurrency, rand, time }
+{
+    let done = fails_first(config(5, 10, 1000), 3);
+    assert_eq(shown(done), "4: value 4");
+    // 10 + 20 + 40
+    assert(done.elapsed_ms >= 70);
+}
+
+#[test]
+fn the_last_error_comes_back() -> ()
+    effects { concurrency, panic, rand, time }
+    capabilities { concurrency, rand, time }
+{
+    assert_eq(shown(fails_first(config(3, 1, 1), 100)), "3: error 3");
+    assert_eq(shown(fails_first(config(3, 1, 1), 2)), "3: value 3");
+}
+
+#[test]
+fn there_is_always_one_call() -> ()
+    effects { concurrency, panic, rand, time }
+    capabilities { concurrency, rand, time }
+{
+    for max_attempts in [1, 0, -4] {
+        let done = fails_first(config(max_attempts, 60000, 60000), 100);
+        assert_eq(shown(done), "1: error 1");
+        assert(done.elapsed_ms < 30000);
+    }
+}
+
+#[test]
+fn no_wait_is_longer_than_the_limit() -> ()
+    effects { concurrency, panic, rand, time }
+    capabilities { concurrency, rand, time }
+{
+    let mut limited = config(6, INT_MAX, 2);
+    limited.backoff_multiplier = INT_MAX;
+    limited.jitter_enabled = true;
+    limited.jitter_ms = INT_MAX;
+    let done = fails_first(limited, 5);
+    assert_eq(shown(done), "6: value 6");
+    assert(done.elapsed_ms < 30000);
+}
+
+#[test]
+fn negative_times_are_no_wait() -> ()
+    effects { concurrency, panic, rand, time }
+    capabilities { concurrency, rand, time }
+{
+    let mut odd = config(4, -5, -5);
+    odd.backoff_multiplier = -3;
+    odd.jitter_enabled = true;
+    odd.jitter_ms = -1;
+    assert_eq(shown(fails_first(odd, 3)), "4: value 4");
+    odd.max_backoff_ms = 60000;
+    let done = fails_first(odd, 3);
+    assert_eq(shown(done), "4: value 4");
+    assert(done.elapsed_ms < 30000);
+}
+
+#[test]
+fn the_random_part_makes_a_wait_longer() -> ()
+    effects { concurrency, panic, rand, time }
+    capabilities { concurrency, rand, time }
+{
+    let mut jittered = config(60, 0, 1000);
+    jittered.jitter_enabled = true;
+    jittered.jitter_ms = 5;
+    let done = fails_first(jittered, 59);
+    assert_eq(shown(done), "60: value 60");
+    // Between 0 and 5 for each of 59 waits. All together they are not below 30.
+    assert(done.elapsed_ms >= 30);
+}
+
+fn error_of(got: Result[Int, String]) -> String {
+    match got {
+        Ok(value) => f"value {value}",
+        Err(error) => error,
+    }
+}
+
+#[test]
+fn a_late_value_is_an_error() -> () effects { panic, time } capabilities { time } {
+    let late = with_timeout(5, || -> Int {
+        sleep_ms(20);
+        7
+    });
+    assert_eq(error_of(late), "deadline exceeded");
+    let in_time = with_timeout(30000, || -> Int {
+        sleep_ms(2);
+        9
+    });
+    assert_eq(in_time.unwrap_or(0), 9);
+}
+
+#[test]
+fn no_time_means_no_call() -> ()
+    effects { concurrency, panic, time }
+    capabilities { concurrency, time }
+{
+    let calls = counter();
+    for timeout_ms in [0, -1] {
+        let none = with_timeout(timeout_ms, || -> Int {
+            atomic_add(calls, 1)
+        });
+        assert_eq(error_of(none), "deadline exceeded");
+    };
+    assert_eq(atomic_load(calls), 0);
+}

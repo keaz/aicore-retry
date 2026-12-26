@@ -1,0 +1,52 @@
+//! Calls an operation that fails now and then, until it works.
+module retry_with_jitter;
+
+import retry;
+import std.io;
+import std.rand;
+import std.time;
+
+/// Stands for a server that is not always there.
+fn connect() -> Result[Int, String] effects { rand } capabilities { rand } {
+    if random_range(0, 4) == 2 {
+        Ok(42)
+    } else {
+        Err("connection refused")
+    }
+}
+
+fn main() -> Int effects { io, rand, time } capabilities { io, rand, time } {
+    // The same random numbers in each run.
+    seed(424242);
+    let mut config = default_retry_config();
+    config.max_attempts = 6;
+    config.max_backoff_ms = 40;
+
+    let done = retry(config, || -> Result[Int, String] {
+        connect()
+    });
+    match done.result {
+        Ok(value) => println_str(f"connected to {value} with call {done.attempts}"),
+        Err(error) => println_str(f"gave up after {done.attempts} calls: {error}"),
+    };
+
+    // The operation of this one never works.
+    config.max_attempts = 3;
+    let failed = retry(config, || -> Result[Int, String] {
+        Err("no such host")
+    });
+    match failed.result {
+        Ok(value) => println_str(f"connected to {value}"),
+        Err(error) => println_str(f"gave up after {failed.attempts} calls: {error}"),
+    };
+
+    let slow = with_timeout(5, || -> Int {
+        sleep_ms(20);
+        7
+    });
+    println_str(match slow {
+        Ok(_) => "in time",
+        Err(error) => error,
+    });
+    0
+}
