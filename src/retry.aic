@@ -97,7 +97,8 @@ fn between(least: Int, value: Int, most: Int) -> Int {
 /// Calls `operation`, and returns `Err("deadline exceeded")` when it took `timeout_ms` or
 /// longer.
 ///
-/// This does not stop the operation: the caller waits until it is done, and what it did stays.
+/// This does not stop the operation, and the error does not come earlier: the caller waits until
+/// the operation is done. What it did stays, and its value is lost.
 /// When `timeout_ms` is 0 or less, there is no call. To stop the wait itself, give the operation
 /// a limit, as `recv_timeout` and the functions of `std.net` have it.
 pub fn with_timeout[T, effect E](

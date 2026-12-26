@@ -148,10 +148,13 @@ fn error_of(got: Result[Int, String]) -> String {
 
 #[test]
 fn a_late_value_is_an_error() -> () effects { panic, time } capabilities { time } {
+    let start = monotonic_ms();
     let late = with_timeout(5, || -> Int {
         sleep_ms(20);
         7
     });
+    // The error comes when the operation is done, not after 5 ms.
+    assert(monotonic_ms() - start >= 20);
     assert_eq(error_of(late), "deadline exceeded");
     let in_time = with_timeout(30000, || -> Int {
         sleep_ms(2);

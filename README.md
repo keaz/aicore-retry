@@ -50,7 +50,7 @@ Repeat only operations that can run twice. A request that was lost on the way ba
 
 ## `with_timeout`
 
-`with_timeout(timeout_ms, operation)` returns `Err("deadline exceeded")` when the operation took `timeout_ms` or longer. **It does not stop the operation**: the caller waits until it is done, and what it did stays. For a limit on the wait itself, give the operation one, as `tcp_connect` in the example has it.
+`with_timeout(timeout_ms, operation)` returns `Err("deadline exceeded")` when the operation took `timeout_ms` or longer. **It does not stop the operation, and it does not come back earlier**: the caller waits until the operation is done. An operation of 10 seconds with a limit of 1 second gives the error after 10 seconds. What it did stays, and its value is lost. Nothing can stop a running function from outside, so for a limit on the wait itself, give the operation one, as `tcp_connect` in the example has it.
 
 ## Work on the package
 
