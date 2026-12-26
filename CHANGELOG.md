@@ -1,6 +1,6 @@
 # Changes
 
-## 0.1.0 (not released yet)
+## 0.1.0 (2026-12-26)
 
 The first version. The module was `std.retry` in the standard library before. The names, the types and the rules are the same, with these differences:
 
