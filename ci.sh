@@ -1,14 +1,14 @@
 #!/bin/sh
 # Checks the package: format, types, tests, examples and memory.
-# `AIC` names the compiler. Without it, this is `aic`.
+# `LIYANA` names the compiler. Without it, this is `liyana`.
 set -eu
 cd "$(dirname "$0")"
-AIC="${AIC:-aic}"
+LIYANA="${LIYANA:-liyana}"
 
-"$AIC" fmt . --check
-"$AIC" check .
-"$AIC" test .
-for example in examples/*.aic; do
+"$LIYANA" fmt . --check
+"$LIYANA" check .
+"$LIYANA" test .
+for example in examples/*.liy; do
     echo "run $example"
-    "$AIC" run "$example" --check-leaks
+    "$LIYANA" run "$example" --check-leaks
 done

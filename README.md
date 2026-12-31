@@ -1,13 +1,13 @@
-# Retry for AICore
+# Retry for Liyana
 
-Repeats an operation that can fail for a short time, with waiting times that grow. This is a package for the programming language [AICore](https://github.com/keaz/aicore).
+Repeats an operation that can fail for a short time, with waiting times that grow. This is a package for the programming language [Liyana](https://github.com/keaz/aicore).
 
 ```toml
 [dependencies]
 retry = { git = "https://github.com/keaz/aicore-retry", tag = "v0.1.0" }
 ```
 
-```aic
+```liyana
 import retry;
 import std.io;
 import std.net;
@@ -29,7 +29,7 @@ fn main() -> Int effects { io, net, rand, time } capabilities { io, net, rand, t
 }
 ```
 
-[examples/retry_with_jitter.aic](examples/retry_with_jitter.aic) is a program that always gives the same output.
+[examples/retry_with_jitter.liy](examples/retry_with_jitter.liy) is a program that always gives the same output.
 
 ## `retry`
 
@@ -54,9 +54,9 @@ Repeat only operations that can run twice. A request that was lost on the way ba
 
 ## Work on the package
 
-`./ci.sh` checks the format, the types, the tests, the examples and the memory. `AIC=<path> ./ci.sh` uses another compiler.
+`./ci.sh` checks the format, the types, the tests, the examples and the memory. `LIYANA=<path> ./ci.sh` uses another compiler.
 
-- The package is written in AICore. It has no intrinsic function and no C code.
+- The package is written in Liyana. It has no intrinsic function and no C code.
 - When it needs something that only the compiler or `std` can give, the general feature gets an issue in the compiler repository.
 
 ## License
